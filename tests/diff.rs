@@ -394,6 +394,62 @@ fn diff_default_members_inherited() -> Result<()> {
     Ok(())
 }
 
+/// A dependency one member inherits only in `[target.<cfg>]` tables, in two
+/// of them, is single-use: `--aggressive` moves it inline into both target
+/// tables. Regression: target tables were not checked for `workspace = true`
+/// and each table counted as a separate user, so the dep was reported as
+/// shared and written into the top-level tables.
+#[test]
+fn diff_target_only_aggressive() -> Result<()> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("test-resources/target-only");
+    let expected = fs::read_to_string(dir.join("diff.patch"))?;
+    let mut cmd = cargo_bin_cmd!();
+    cmd.current_dir(&dir)
+        .arg("wsdeps")
+        .arg("diff")
+        .arg("--aggressive")
+        .assert()
+        .success()
+        .stdout(predicate::eq(expected));
+
+    Ok(())
+}
+
+/// Without `--aggressive`, a dependency one member inherits in two target
+/// tables needs no change.
+#[test]
+fn diff_target_only() -> Result<()> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("test-resources/target-only");
+    let mut cmd = cargo_bin_cmd!();
+    cmd.current_dir(&dir)
+        .arg("wsdeps")
+        .arg("diff")
+        .assert()
+        .success()
+        .stdout(predicate::eq(""));
+
+    Ok(())
+}
+
+/// A dependency two members declare inline, each only in a target table, is
+/// shared, and each entry is converted in the target table it is declared in.
+/// crate2's table key is written without spaces (`cfg(target_os="linux")`),
+/// which still matches cargo's normalized platform.
+#[test]
+fn diff_target_shared() -> Result<()> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("test-resources/target-shared");
+    let expected = fs::read_to_string(dir.join("diff.patch"))?;
+    let mut cmd = cargo_bin_cmd!();
+    cmd.current_dir(&dir)
+        .arg("wsdeps")
+        .arg("diff")
+        .assert()
+        .success()
+        .stdout(predicate::eq(expected));
+
+    Ok(())
+}
+
 /// Newly promoted workspace deps must be inserted in alphabetical
 /// position rather than appended at the end of an already-sorted
 /// `[workspace.dependencies]` table.

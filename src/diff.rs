@@ -1,6 +1,7 @@
 use cargo_metadata::{
     Dependency, DependencyKind, Metadata,
     camino::{Utf8Path, Utf8PathBuf},
+    cargo_platform::Platform,
     semver::VersionReq,
 };
 use patcher::{DiffAlgorithm, Differ, MultifilePatch};
@@ -38,13 +39,15 @@ fn req_floor(req: &VersionReq) -> (u64, u64, u64) {
 #[derive(Default)]
 struct MemberChanges {
     to_workspace: Vec<Dependency>,
-    to_inline: Vec<(String, Item, DependencyKind)>,
+    /// Dependency name, the workspace entry to copy, and the member's
+    /// declaration (which says the table to write to).
+    to_inline: Vec<(String, Item, Dependency)>,
 }
 
 pub fn generate_diff(
     add: &BTreeMap<String, Vec<MemberDependency>>,
     remove: &BTreeSet<String>,
-    inline: &BTreeMap<String, MemberDependency>,
+    inline: &BTreeMap<String, Vec<MemberDependency>>,
     metadata: &Metadata,
     dotted: bool,
 ) -> anyhow::Result<()> {
@@ -166,13 +169,15 @@ pub fn generate_diff(
         workspace_dependencies.sort_values();
     }
 
-    for (name, member) in inline {
+    for (name, members) in inline {
         if let Some(item) = inline_items.remove(name) {
-            member_changes
-                .entry(member.manifest_path.clone())
-                .or_default()
-                .to_inline
-                .push((name.clone(), item, member.dependency.kind));
+            for member in members {
+                member_changes
+                    .entry(member.manifest_path.clone())
+                    .or_default()
+                    .to_inline
+                    .push((name.clone(), item.clone(), member.dependency.clone()));
+            }
         }
     }
 
@@ -216,27 +221,13 @@ fn update_member(
     let member_dir = path.parent().unwrap_or(path);
 
     for dep in &mc.to_workspace {
-        let memmber_dependencies = match dep.kind {
-            DependencyKind::Normal => member_doc["dependencies"].as_table_mut(),
-            DependencyKind::Development => member_doc["dev-dependencies"].as_table_mut(),
-            DependencyKind::Build => member_doc["build-dependencies"].as_table_mut(),
-            _ => None,
-        };
-
-        if let Some(member_dependencies) = memmber_dependencies {
+        if let Some(member_dependencies) = dependency_table(&mut member_doc, dep) {
             update_dependency(member_dependencies, dep, dotted);
         }
     }
 
-    for (name, item, kind) in &mc.to_inline {
-        let memmber_dependencies = match kind {
-            DependencyKind::Normal => member_doc["dependencies"].as_table_mut(),
-            DependencyKind::Development => member_doc["dev-dependencies"].as_table_mut(),
-            DependencyKind::Build => member_doc["build-dependencies"].as_table_mut(),
-            _ => None,
-        };
-
-        if let Some(member_dependencies) = memmber_dependencies {
+    for (name, item, dep) in &mc.to_inline {
+        if let Some(member_dependencies) = dependency_table(&mut member_doc, dep) {
             inline_dependency(member_dependencies, name, item, workspace_root, member_dir);
         }
     }
@@ -244,6 +235,35 @@ fn update_member(
     changes.push((path.to_path_buf(), member_content, member_doc.to_string()));
 
     Ok(())
+}
+
+/// The member manifest table a dependency is declared in: `[dependencies]`,
+/// `[dev-dependencies]` or `[build-dependencies]`, at the top level or, for a
+/// platform-specific dependency, under the `[target.<cfg>]` table whose key
+/// parses to the dependency's platform.
+fn dependency_table<'a>(
+    member_doc: &'a mut DocumentMut,
+    dep: &Dependency,
+) -> Option<&'a mut Table> {
+    let key = match dep.kind {
+        DependencyKind::Normal => "dependencies",
+        DependencyKind::Development => "dev-dependencies",
+        DependencyKind::Build => "build-dependencies",
+        _ => return None,
+    };
+
+    let parent = match &dep.target {
+        None => member_doc.as_table_mut(),
+        Some(platform) => member_doc
+            .get_mut("target")?
+            .as_table_mut()?
+            .iter_mut()
+            .find(|(cfg, _)| cfg.get().parse::<Platform>().ok().as_ref() == Some(platform))?
+            .1
+            .as_table_mut()?,
+    };
+
+    parent.get_mut(key)?.as_table_mut()
 }
 
 fn update_dependency(member_dependencies: &mut Table, dep: &Dependency, dotted: bool) {

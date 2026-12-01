@@ -1,0 +1,24 @@
+diff --git a/crate1/Cargo.toml b/crate1/Cargo.toml
+--- a/crate1/Cargo.toml
++++ b/crate1/Cargo.toml
+@@ -3,7 +3,7 @@
+ version = "0.1.0"
+ 
+ [target.'cfg(target_os = "linux")'.dependencies]
+-serde = { workspace = true }
++serde = "1"
+ 
+ [target.'cfg(target_os = "linux")'.dev-dependencies]
+-serde = { workspace = true, features = ["derive"] }
++serde = { version = "1", features = ["derive"] }
+
+diff --git a/Cargo.toml b/Cargo.toml
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -3,4 +3,3 @@
+ resolver = "2"
+ 
+ [workspace.dependencies]
+-serde = "1"
+
+
