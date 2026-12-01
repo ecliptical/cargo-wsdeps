@@ -2,22 +2,27 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::MemberDependency;
 
+/// Comma-separated names of the members, each listed once even when it
+/// declares the dependency in several tables.
+fn member_names(members: &[MemberDependency]) -> String {
+    members
+        .iter()
+        .map(|member| member.name.as_str())
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 pub fn print_changes(
     add: &BTreeMap<String, Vec<MemberDependency>>,
     remove: &BTreeSet<String>,
-    inline: &BTreeMap<String, MemberDependency>,
+    inline: &BTreeMap<String, Vec<MemberDependency>>,
 ) {
     if !add.is_empty() {
         println!("Move dependencies from individual crates to [workspace.dependencies]:");
         for (name, members) in add {
-            println!(
-                "  {name}: {}",
-                members
-                    .iter()
-                    .map(|member| member.name.clone())
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            );
+            println!("  {name}: {}", member_names(members));
         }
     }
 
@@ -25,8 +30,8 @@ pub fn print_changes(
         println!(
             "Move single-use dependencies from [workspace.dependencies] back into the member:"
         );
-        for (name, member) in inline {
-            println!("  {name}: {}", member.name);
+        for (name, members) in inline {
+            println!("  {name}: {}", member_names(members));
         }
     }
 
